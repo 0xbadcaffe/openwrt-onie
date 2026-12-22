@@ -1,5 +1,7 @@
 # BPI-R3 validation, 2026-12-22
 
+## Original RAM-only test
+
 Tested installer source 0820684 with board harness 6d0200d. The hardware run
 used a Banana Pi BPI-R3 in ONIE r3-922c46d54ae6 RAM rescue with U-Boot,
 USB serial and a dedicated WAN link. The rescue kernel exposed no MMC or
@@ -30,11 +32,67 @@ of metadata. Results above refer to the final factory-image run only.
 69000bd4d71fe0858f9a4a067912766bb4d4f4436ddccff263767aae0eff2a0a  onie-installer-arm64-bananapi_bpi_r3-r0
 ```
 
-## Remaining qualification
+## Physical SD installation, 2026-12-22
 
-The provisioned package stayed on the host. A spare bootable ONIE card with a
-blank production slot and storage-enabled rescue is required for a successful
-persistent ONIE installation, environment activation and OpenWrt kernel boot.
-Check the actual /dev/fit0 root mount, writable overlay, WAN/LAN mapping and
-configuration persistence through a cold boot, then exercise ONIE recovery.
-These have no pass result from the RAM test.
+A fresh clone of public revision `ba3ae3154016066a2fd2117ccc0c81b348f16667`
+passed `make all provisioned test` with the AArch64 Bootlin GCC 8.4 toolchain.
+Both installer executables matched the original builds byte for byte. The
+following test used the provisioned binary whose hash appears above.
+
+### Fixture and preparation
+
+The original MT7986A BPI-R3 had a single 16 GB microSD card, a serial console
+at 115200 baud and one direct, isolated Ethernet link on WAN. LAN and SFP
+were disconnected. Existing BL2 and U-Boot 2024.10 remained in place.
+Both GPT copies and the redundant environment were saved and checked before
+preparing slots. All changes to the layout and boot menu were separate lab
+preparation. The installer does not perform those steps.
+
+| Partition | Start in 512-byte sectors | Size | Use |
+| --- | ---: | ---: | --- |
+| 2 | 8192 | 512 KiB | Two 256 KiB environment copies |
+| 5 | 1048576 | 16 MiB | ONIE-BOOT, raw recovery FIT |
+| 7 | 1081344 | 128 MiB | Initially zero-filled production slot |
+
+The recovery FIT used a local variant of the BPI-R3 rescue build r3-922c46d54ae6
+with Linux 6.12.123, the board's SD device-tree overlay and built-in MMC,
+MMC block, MediaTek MMC, fixed-voltage regulator and GPT support. It included
+the card-specific enrollment profile, OpenWrt's MMC-capable environment tools
+and a writable /var/lock. This private fixture image is outside the repository.
+The published RAM-only rescue kernel cannot perform the SD installation.
+
+### Observed results
+
+1. U-Boot verified the recovery FIT against its SHA-256 and started ONIE
+   from the SD card. A serial watcher interrupted the first automatic boot
+   at the menu. After that watcher was corrected the unassisted default path
+   through `nos_bootcmd=run onie_bootcmd` reached ONIE.
+2. ONIE received the provisioned package into tmpfs. Its whole-file SHA-256
+   matched the independent host build. Direct `--verify` succeeded. The
+   operator ran `onie-nos-install file:///tmp/ow-install`. The installer
+   verified nos_bootcmd, ONIE reported success and rebooted automatically.
+3. OpenWrt 25.12.7 r33553-be3d18fc70 booted Linux 6.12.122. The kernel mapped
+   mmcblk0p7 to /dev/fit0 and /dev/fitrw. SquashFS was mounted read-only
+   at /rom and F2FS read-write at /overlay. All 12,283,904 bytes through
+   the end of the root filesystem matched the factory FIT after first boot.
+   The writable area changes when the overlay is initialized.
+4. Copper WAN reported 1000 Mb/s full duplex. Four 1472-byte ICMPv4 payloads
+   reached the directly attached host and all replies returned. The temporary
+   IPv4 address was removed. WAN and SFP1 belonged to br-wan. LAN1–4 and
+   SFP2 belonged to br-lan. The unconnected ports had no carrier and were
+   not exercised for forwarding.
+5. After committing a temporary UCI marker, a software reset to U-Boot and
+   `run onie_bootcmd` returned to ONIE. The installed NOS boot selection
+   persisted. Recovery FIT readback matched. BL2, FIP and the two original
+   data extents retained their pre-test hashes.
+6. A software reboot from ONIE automatically selected OpenWrt again.
+   The serial trace identified a software reset. The committed UCI marker
+   survived, /dev/fitrw was mounted read-write, and the /dev/fit0 SHA-256
+   matched the extracted release SquashFS
+   (`a5ebaf6f81ee264d86cd1e16f00d11ca99c1ccf955eb9721ff3802877ca2920f`).
+   The WAN link returned at 1 Gb/s full duplex. The test marker was removed.
+
+**Pending** — a cold start with power physically removed. The software
+resets above do not establish cold-start behavior. Automatic network
+discovery, upgrades, uninstall, interrupted-write recovery and other board
+variants are outside these results.

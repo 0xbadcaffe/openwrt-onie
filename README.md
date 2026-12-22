@@ -2,8 +2,17 @@
 
 Standalone installer for `arm64-bananapi_bpi_r3-r0` with U-Boot. The default
 build runs in RAM only. The persistent variant targets an **already provisioned
-spare SD** with a dedicated, blank OpenWrt slot. Its hardware boot path is
-unqualified. See [validation results](VALIDATION.md).
+spare SD** with a dedicated, blank OpenWrt slot. The [hardware test](VALIDATION.md)
+used a separately prepared, storage-enabled ONIE recovery environment.
+
+## Scope
+
+OpenWrt already provides [an ONIE image builder for x86 with EFI GRUB](https://github.com/openwrt/openwrt/commit/c7e8cffcb273e89336517cb6549a245bcf781e3c).
+This standalone project targets the ARM64 BPI-R3, U-Boot, a raw FIT partition
+and a pre-existing ONIE recovery path. It does not implement sysupgrade.
+The installer runs in C. Python on the build host coordinates release signature
+checks, FIT packaging, serial control and test comparisons. No Python runtime
+is required on the target.
 
 ## Build
 
@@ -88,7 +97,7 @@ ip link set wan down
 ip link set eth0 down
 ```
 
-## Persistent variant for a future spare-card trial
+## Persistent installation on an enrolled lab card
 
 `make provisioned` builds `build/onie-installer-arm64-bananapi_bpi_r3-r0`.
 This command only produces a file on the build host. **Never run that package
@@ -100,8 +109,10 @@ blank media. It assumes the following preparation.
   layout. U-Boot must use `nos_bootcmd` and start with its value set to
   `run onie_bootcmd`. Verify the mapping of U-Boot MMC 0 to Linux mmcblk0,
   FIT/overlay support, the load region at 0x58000000 and the environment
-  offsets outside the slot. ONIE must have /usr/sbin/fw_printenv and
-  /usr/sbin/fw_setenv configured for that environment.
+  offsets outside the slot. ONIE must have MMC-capable /usr/sbin/fw_printenv
+  and /usr/sbin/fw_setenv configured for that environment and a writable
+  lock directory. Validate the tools against a RAM copy first. The flash-only
+  BusyBox applets supplied in the RAM rescue image do not support SD.
 * A spare SD containing the boot firmware, ONIE recovery and a primary GPT
   with 128 entries of 128 bytes. Reserve exactly one zero-filled, unmounted
   partition named `production` of type `cae9be83-b15f-49cc-863f-081b744a2d93`.
@@ -115,7 +126,7 @@ blank media. It assumes the following preparation.
   separated by single spaces and terminated by a newline. No target can be
   passed on the command line. The CID is an operator safeguard, not a secret.
 
-For a future approved spare-card trial, transfer the provisioned executable to
+For an approved spare-card trial, transfer the provisioned executable to
 /tmp/ow-install, verify its hash against the trusted build through serial and
 invoke `onie-nos-install file:///tmp/ow-install` once. This **writes the spare
 and U-Boot environment and may restart the board**. See the
