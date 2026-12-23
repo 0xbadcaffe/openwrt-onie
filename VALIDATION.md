@@ -1,6 +1,6 @@
-# BPI-R3 validation, 2026-12-22
+# Banana Pi BPI-R3 validation
 
-## Original RAM-only test
+## Original RAM-only test, 2026-12-22
 
 Tested installer source 0820684 with board harness 6d0200d. The hardware run
 used a Banana Pi BPI-R3 in ONIE r3-922c46d54ae6 RAM rescue with U-Boot,
@@ -92,7 +92,40 @@ The published RAM-only rescue kernel cannot perform the SD installation.
    (`a5ebaf6f81ee264d86cd1e16f00d11ca99c1ccf955eb9721ff3802877ca2920f`).
    The WAN link returned at 1 Gb/s full duplex. The test marker was removed.
 
-**Pending** — a cold start with power physically removed. The software
-resets above do not establish cold-start behavior. Automatic network
-discovery, upgrades, uninstall, interrupted-write recovery and other board
-variants are outside these results.
+## Cold boot of the installed OpenWrt system, 2026-12-23
+
+After power was removed and restored, the serial capture showed
+`WDT: Cold boot`. Without operator input, U-Boot 2024.10 loaded the production
+FIT from MMC0 sector 1081344. All four reported FIT integrity checks passed.
+OpenWrt 25.12.7 r33553-be3d18fc70 reached the serial console on Linux 6.12.122.
+The system mounted SquashFS read-only at `/rom` and F2FS read-write at
+`/overlay`. The UCI marker had already been removed, so the saved-setting
+test covers software resets only.
+
+Both GPT copies matched the prepared lab layout. The saved boot commands
+still selected sector 1081344 for OpenWrt and sector 1048576 for ONIE.
+Readback over the serial console confirmed these SHA-256 values against
+the original host artifacts.
+
+| Region | Bytes checked | SHA-256 |
+| --- | ---: | --- |
+| OpenWrt FIT through the end of SquashFS, partition 7 | 12,283,904 | `8fcc559c973031adac0ec5670e7e081c5b001f0e674ea31051e84d11be3ac689` |
+| SquashFS, `/dev/fit0` | 6,291,456 | `a5ebaf6f81ee264d86cd1e16f00d11ca99c1ccf955eb9721ff3802877ca2920f` |
+| ONIE recovery FIT, partition 5 | 6,059,752 | `23ec16ce6d8d599909686f1290186349d3f022bffe174dc1ad56c7e1b101ec3b` |
+
+WAN, LAN1 and LAN2 each negotiated 1 Gb/s full duplex. WAN entered the
+forwarding state on `br-wan`, and LAN1 and LAN2 did so on `br-lan`. These
+observations cover link and bridge state only. LAN traffic, throughput
+and port isolation were not tested.
+
+### Boot warnings and limits
+
+On both warm and cold OpenWrt boots, the MediaTek PCIe controller reported
+`detect.quiet` and probe error `-110`. No PCIe devices enumerated after the
+cold boot. The cause is undetermined. U-Boot also reported `FDT_ERR_EXISTS`
+when adding the ramoops node. Linux registered the ramoops backend.
+
+The cold start exercised automatic OpenWrt boot. The return to ONIE was
+tested separately using a software reset. Automatic discovery, upgrades,
+uninstall, interrupted-write recovery, other board variants and full ONIE
+compliance remain unverified.
